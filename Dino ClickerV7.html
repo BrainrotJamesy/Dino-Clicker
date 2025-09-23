@@ -1,0 +1,2178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Dino Clicker by James Simpson</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="description" content="The ultimate Dino Clicker game, by James Simpson. Rare dinos, upgrades, prestige, leaderboards, cosmetics, and more!">
+  <link rel="icon" href="https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png">
+  <style>
+    /* ...all your CSS, unchanged... */
+    /* Keep all your previous styles here! */
+    /* ... (snip for brevity) ... */
+  </style>
+</head>
+<body>
+  <!-- ...your main HTML, unchanged... -->
+  <main>
+    <section id="game-container">
+      <div style="position:relative;display:inline-block;">
+        <img 
+          id="dino-img" 
+          src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png" 
+          alt="Dino" 
+          title="Click Me!"
+          tabindex="0"
+          aria-label="Dino image, press space or click to earn points."
+        />
+        <img id="dino-accessory" class="dino-accessory" src="" style="display:none;" alt="Accessory" />
+      </div>
+      <div id="score">0</div>
+      <div id="event-bar"></div>
+      <ul class="upgrade-list" id="upgrade-list"></ul>
+      <ul class="autoclicker-list" id="autoclicker-list"></ul>
+      <ul class="achievement-list" id="achievement-list"></ul>
+      <div>
+        <button id="shop-btn" class="main-btn">Shop</button>
+        <button id="save-btn" class="main-btn">Save</button>
+        <button id="reset-btn" class="main-btn">Reset</button>
+        <button id="mute-btn" class="main-btn">Mute</button>
+        <button id="prestige-btn" class="main-btn" style="display:none;">Evolve!</button>
+        <button id="tutorial-btn" class="main-btn">Tutorial</button>
+        <button id="daily-btn" class="main-btn">Claim Daily</button>
+      </div>
+      <div id="autoclicker-controls">
+        <button id="autoclicker-toggle-btn" aria-pressed="false" title="Toggle Auto Clicker">Start Auto Clicker</button>
+        <label id="autoclicker-label" for="autoclicker-speed">Clicks/sec:</label>
+        <input id="autoclicker-speed" type="number" min="1" max="20" value="5" step="1"/>
+      </div>
+    </section>
+  </main>
+  <!-- Shop Modal -->
+  <div id="shop-modal">
+    <div id="shop-content">
+      <button id="close-shop-btn">&times;</button>
+      <h2>🛒 Dino Shop</h2>
+      <div class="shop-row">
+        <label><strong>Choose Dino Color:</strong></label>
+        <div id="color-swatches"></div>
+      </div>
+      <div class="shop-row">
+        <label><strong>Choose Dino Hat:</strong></label>
+        <div id="hat-swatches"></div>
+      </div>
+      <!-- ...other shop stuff... -->
+      <small style="margin-top:10px;">Cosmetics are just for fun!</small>
+    </div>
+  </div>
+  <!-- Sound -->
+  <audio id="click-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_12c6b7bcd1.mp3"></audio>
+  <audio id="achieve-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_1352b4c097.mp3"></audio>
+  <audio id="upgrade-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_124d4e4a2e.mp3"></audio>
+  <audio id="event-audio" src="https://cdn.pixabay.com/audio/2023/02/24/audio_126f3802d4.mp3"></audio>
+  <script type="module">
+    // --- [All previous JS up to handleClick, unchanged] ---
+
+    // >>>> FIX 1: Split click logic for human & auto clicker <<<<
+    function humanClick(e) {
+      game.score += getClickPower();
+      triggerDinoAnimation();
+      showParticles(getClickPower());
+      checkAchievements();
+      playSound(clickAudio);
+      updateUI();
+    }
+    function autoClick() {
+      // Only add points and update UI, NO animation/particles
+      game.score += getClickPower();
+      checkAchievements();
+      updateUI();
+    }
+
+    // --- Fix: Event listeners and autoclicker use new functions ---
+    dinoImg.addEventListener('click', humanClick);
+    dinoImg.addEventListener('touchstart', humanClick);
+    dinoImg.addEventListener('keydown', e=>{
+      if (e.key===" " || e.key==="Enter") {
+        humanClick();
+      }
+    });
+
+    // --- Auto Clicker Enhancement ---
+    let autoClickerInterval = null;
+    let autoClickerActive = false;
+    const autoClickerBtn = document.getElementById('autoclicker-toggle-btn');
+    const autoClickerSpeedInput = document.getElementById('autoclicker-speed');
+
+    function startAutoClicker() {
+      if (autoClickerInterval) clearInterval(autoClickerInterval);
+      let cps = Math.max(1, Math.min(20, parseInt(autoClickerSpeedInput.value) || 1));
+      autoClickerInterval = setInterval(() => {
+        autoClick();
+      }, 1000 / cps);
+      autoClickerActive = true;
+      autoClickerBtn.textContent = "Stop Auto Clicker";
+      autoClickerBtn.setAttribute("aria-pressed", "true");
+    }
+
+    function stopAutoClicker() {
+      if (autoClickerInterval) clearInterval(autoClickerInterval);
+      autoClickerInterval = null;
+      autoClickerActive = false;
+      autoClickerBtn.textContent = "Start Auto Clicker";
+      autoClickerBtn.setAttribute("aria-pressed", "false");
+    }
+
+    autoClickerBtn.addEventListener('click', function () {
+      if (autoClickerActive) {
+        stopAutoClicker();
+      } else {
+        startAutoClicker();
+      }
+    });
+
+    autoClickerSpeedInput.addEventListener('change', function () {
+      if (autoClickerActive) {
+        startAutoClicker(); // restart with new speed
+      }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && autoClickerActive) {
+        stopAutoClicker();
+      }
+    });
+
+    // >>>> FIX 2: Color and hat selection <<<<
+    function renderShop() {
+      // Colors
+      colorSwatches.innerHTML = "";
+      game.colors.forEach((c,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'color-swatch' + (game.selectedColor===i?' selected':'');
+        sw.style.background = c.value;
+        sw.title = c.name;
+        sw.onclick = () => {
+          game.selectedColor = i;
+          updateUI();
+          renderShop();
+          saveGame();
+        };
+        colorSwatches.appendChild(sw);
+      });
+      // Hats
+      hatSwatches.innerHTML = "";
+      game.hats.forEach((h,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'hat-swatch' + (game.selectedHat===i?' selected':'');
+        sw.innerHTML = h.src ? `<img src="${h.src}" style="width:30px;height:30px;">` : 'None';
+        sw.title = h.name;
+        sw.onclick = () => {
+          game.selectedHat = i;
+          updateUI();
+          renderShop();
+          saveGame();
+        };
+        hatSwatches.appendChild(sw);
+      });
+      // ...add more shop stuff here if you want...
+    }
+
+    // >>>> FIX 3: Reset bug - reset only state, never re-init UI <<<<
+    function resetGame() {
+      if (confirm("Are you sure you want to reset your progress?")) {
+        // Remove all saved data
+        localStorage.removeItem('dinoClickerSave');
+        // Reset game state (keep leaderboard if you want)
+        let leaderboard = game.leaderboard || [];
+        game = {
+          score: 0,
+          clickPower: 1,
+          upgrades: [
+            { name: "Tiny Arms", cost: 10, multiplier: 2, owned: 0 },
+            { name: "Big Roar", cost: 50, multiplier: 5, owned: 0 },
+            { name: "Jurassic Boost", cost: 200, multiplier: 20, owned: 0 },
+            { name: "Meteor Magnet", cost: 1000, multiplier: 100, owned: 0 },
+            { name: "Time Warp (30s)", cost: 1200, boost: 3, duration: 30000, owned: 0 }
+          ],
+          autoclickers: [
+            {name: "Hatchling", cost: 100, rate: 1, owned:0},
+            {name: "Young Dino", cost: 500, rate: 7, owned:0},
+            {name: "Ancient Fossil", cost: 2500, rate: 30, owned:0}
+          ],
+          achievements: [
+            { name: "First Click!", condition: g => g.score >= 1, unlocked: false },
+            { name: "Dino Enthusiast", condition: g => g.score >= 100, unlocked: false },
+            { name: "Upgrade Unlocked", condition: g => g.upgrades.some(u => u.owned > 0), unlocked: false },
+            { name: "Jurassic Tycoon", condition: g => g.score >= 10000, unlocked: false },
+            { name: "Shop Visitor", condition: g => g.visitedShop, unlocked: false },
+            { name: "Evolved!", condition: g => g.prestige > 0, unlocked: false },
+            { name: "Rare Dino!", condition: g => g.rareUnlocked, unlocked: false },
+            { name: "Daily Collector", condition: g => g.dailyCollected, unlocked: false }
+          ],
+          colors: dinoColors,
+          hats: dinoHats,
+          selectedColor: 0,
+          selectedHat: 0,
+          rareUnlocked: false,
+          visitedShop: false,
+          milestoneIndex: 0,
+          prestige: 0,
+          prestigeBonus: 1,
+          leaderboard: leaderboard,
+          dailyCollected: false,
+          lastDaily: "",
+          event: null,
+          eventEnd: 0,
+          timeWarpActive: false,
+          timeWarpEnd: 0
+        };
+        // Remove tutorial if open
+        let tut = document.getElementById('tutorial');
+        if (tut) tut.remove();
+        // Remove shop if open
+        shopModal.style.display = "none";
+        // Stop auto clicker if running
+        stopAutoClicker();
+        // Update UI with fresh state
+        checkAchievements();
+        updateUI(true);
+      }
+    }
+
+    // --- rest of your code (including updateUI, save/load, etc) is unchanged ---
+
+    // --- Ensure only one splash screen ever (no accidental clones) ---
+    // (No need to re-init UI on reset)
+  </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Dino Clicker by James Simpson</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="description" content="The ultimate Dino Clicker game, by James Simpson. Rare dinos, upgrades, prestige, leaderboards, cosmetics, and more!">
+  <link rel="icon" href="https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png">
+  <style>
+    /* ... (existing CSS unchanged) ... */
+    #autoclicker-controls {
+      margin: 12px 0 0 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      justify-content: center;
+    }
+    #autoclicker-toggle-btn {
+      background: #43a047;
+      color: #fff;
+      border: none;
+      border-radius: 7px;
+      font-size: 1rem;
+      padding: 6px 18px;
+      cursor: pointer;
+      font-weight: bold;
+      box-shadow: 0 2px 12px #388e3c22;
+      transition: background 0.18s;
+    }
+    #autoclicker-toggle-btn[aria-pressed="true"] {
+      background: #d32f2f;
+      color: #fff;
+    }
+    #autoclicker-speed {
+      width: 70px;
+      padding: 3px 7px;
+      border-radius: 5px;
+      border: 1px solid #43a047;
+      font-size: 1rem;
+      text-align: right;
+    }
+    #autoclicker-label {
+      font-size: 1rem;
+      color: #333;
+    }
+    /* --- Shop Additions --- */
+    .shop-section {
+      margin: 18px 0 8px 0;
+      font-weight: bold;
+      font-size: 1.09rem;
+      color: #388e3c;
+      width: 100%;
+      border-bottom: 1px dashed #bdbdbd;
+      padding-bottom: 3px;
+      letter-spacing: 1px;
+    }
+    .trails-row, .bg-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+    .trail-swatch, .bg-swatch {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      margin: 0 4px 0 0;
+      border: 2px solid #888;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: border 0.2s, box-shadow 0.2s;
+      box-shadow: 0 2px 8px #ffd60033;
+      background: #fff;
+      font-size: 1.4rem;
+    }
+    .trail-swatch.selected, .bg-swatch.selected {
+      border: 3px solid #ff7043;
+      box-shadow: 0 0 8px #ff704377;
+    }
+    .bg-swatch {
+      border-radius: 7px;
+      width: 40px; height: 32px;
+    }
+    .shop-cost {
+      font-size: 0.93rem;
+      color: #d32f2f;
+      font-weight: bold;
+      margin-left: 3px;
+    }
+    .shop-locked {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <!-- ... (existing HTML unchanged) ... -->
+  <main>
+    <section id="game-container">
+      <div style="position:relative;display:inline-block;">
+        <img 
+          id="dino-img" 
+          src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png" 
+          alt="Dino" 
+          title="Click Me!"
+          tabindex="0"
+          aria-label="Dino image, press space or click to earn points."
+        />
+        <img id="dino-accessory" class="dino-accessory" src="" style="display:none;" alt="Accessory" />
+      </div>
+      <div id="score">0</div>
+      <div id="event-bar"></div>
+      <ul class="upgrade-list" id="upgrade-list"></ul>
+      <ul class="autoclicker-list" id="autoclicker-list"></ul>
+      <ul class="achievement-list" id="achievement-list"></ul>
+      <div>
+        <button id="shop-btn" class="main-btn">Shop</button>
+        <button id="save-btn" class="main-btn">Save</button>
+        <button id="reset-btn" class="main-btn">Reset</button>
+        <button id="mute-btn" class="main-btn">Mute</button>
+        <button id="prestige-btn" class="main-btn" style="display:none;">Evolve!</button>
+        <button id="tutorial-btn" class="main-btn">Tutorial</button>
+        <button id="daily-btn" class="main-btn">Claim Daily</button>
+      </div>
+      <div id="autoclicker-controls">
+        <button id="autoclicker-toggle-btn" aria-pressed="false" title="Toggle Auto Clicker">Start Auto Clicker</button>
+        <label id="autoclicker-label" for="autoclicker-speed">Clicks/sec:</label>
+        <input id="autoclicker-speed" type="number" min="1" max="20" value="5" step="1"/>
+      </div>
+    </section>
+  </main>
+  <!-- Shop Modal -->
+  <div id="shop-modal">
+    <div id="shop-content">
+      <button id="close-shop-btn">&times;</button>
+      <h2>🛒 Dino Shop</h2>
+      <div class="shop-row">
+        <label><strong>Choose Dino Color:</strong></label>
+        <div id="color-swatches"></div>
+      </div>
+      <div class="shop-row">
+        <label><strong>Choose Dino Hat:</strong></label>
+        <div id="hat-swatches"></div>
+      </div>
+      <div class="shop-section">Choose Particle Trail:</div>
+      <div class="trails-row" id="trail-swatches"></div>
+      <div class="shop-section">Choose Background:</div>
+      <div class="bg-row" id="bg-swatches"></div>
+      <small style="margin-top:10px;">Cosmetics are just for fun!</small>
+    </div>
+  </div>
+  <!-- Sound -->
+  <audio id="click-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_12c6b7bcd1.mp3"></audio>
+  <audio id="achieve-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_1352b4c097.mp3"></audio>
+  <audio id="upgrade-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_124d4e4a2e.mp3"></audio>
+  <audio id="event-audio" src="https://cdn.pixabay.com/audio/2023/02/24/audio_126f3802d4.mp3"></audio>
+  <script type="module">
+    // ---- New Shop Cosmetic Data ----
+    const dinoTrails = [
+      {name:'Classic', emoji:'✨', cost:0, unlocked:true},
+      {name:'Fire', emoji:'🔥', cost:500, unlocked:false},
+      {name:'Hearts', emoji:'💖', cost:800, unlocked:false},
+      {name:'Stars', emoji:'⭐', cost:1500, unlocked:false},
+      {name:'Eggs', emoji:'🥚', cost:2500, unlocked:false},
+      {name:'Rainbow', emoji:'🌈', cost:4000, unlocked:false}
+    ];
+    const dinoBackgrounds = [
+      {name:'Default', bg:'linear-gradient(120deg,#e0f7fa,#ffe082)', cost:0, unlocked:true},
+      {name:'Sunset', bg:'linear-gradient(120deg,#ffcc80,#ff8a65)', cost:600, unlocked:false},
+      {name:'Twilight', bg:'linear-gradient(120deg,#9575cd,#81d4fa)', cost:1200, unlocked:false},
+      {name:'Volcano', bg:'linear-gradient(120deg,#ff7043,#6d4c41)', cost:2500, unlocked:false},
+      {name:'Night', bg:'linear-gradient(120deg,#212121,#37474f)', cost:4200, unlocked:false}
+    ];
+
+    // ---- Milestone backgrounds and dino images ----
+    const backgrounds = [
+      "linear-gradient(120deg,#e0f7fa,#ffe082)",           // 0-9
+      "linear-gradient(120deg,#aed581,#fff176)",           // 10-99
+      "linear-gradient(120deg,#f48fb1,#81d4fa)",           // 100-999
+      "linear-gradient(120deg,#9575cd,#ffcc80)",           // 1000-9999
+      "linear-gradient(120deg,#ff7043,#8d6e63)",           // 10000-99999
+      "linear-gradient(120deg,#212121,#cfd8dc)",           // 100000+
+    ];
+    const dinoImages = [
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png", // Standard green
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f996.png", // Sauropod
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f994.png", // T-rex skull
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f993.png", // Triceratops
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f40d.png", // Snake (for fun)
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f982.png", // Beetle (for fun)
+    ];
+    // Rare dino unlocks!
+    const rareDinos = [
+      {score: 999999, img:"https://em-content.zobj.net/source/twitter/72x72/1f996.png"}, // Golden Sauropod
+      {score: 5000000, img:"https://em-content.zobj.net/source/twitter/72x72/1f995.png"}, // Golden T-Rex
+    ];
+    function getMilestoneIndex(score) {
+      if (score >= 100000) return 5;
+      if (score >= 10000) return 4;
+      if (score >= 1000) return 3;
+      if (score >= 100) return 2;
+      if (score >= 10) return 1;
+      return 0;
+    }
+
+    // Cosmetics
+    const dinoColors = [
+      {name:'Green', value:'#7be86c'}, 
+      {name:'Blue', value:'#7fc9e8'}, 
+      {name:'Pink', value:'#f990b4'}, 
+      {name:'Yellow', value:'#ffe082'}, 
+      {name:'Purple', value:'#b47ae8'}, 
+      {name:'Dark', value:'#212121'}
+    ];
+    const dinoHats = [
+      {name:'None', src:''},
+      {name:'Crown', src:'https://em-content.zobj.net/source/twitter/72x72/1f451.png'},
+      {name:'Party', src:'https://em-content.zobj.net/source/twitter/72x72/1f38a.png'},
+      {name:'Wizard', src:'https://em-content.zobj.net/source/twitter/72x72/1f9d9-200d-2642-fe0f.png'},
+      {name:'Cap', src:'https://em-content.zobj.net/source/twitter/72x72/1f9e2.png'},
+      {name:'Leaf', src:'https://em-content.zobj.net/source/twitter/72x72/1fab5.png'}
+    ];
+
+    // ---- Cosmetic State ----
+    let cosmetic = {
+      selectedTrail: 0,
+      selectedBg: 0,
+      trails: JSON.parse(JSON.stringify(dinoTrails)),
+      bgs: JSON.parse(JSON.stringify(dinoBackgrounds))
+    };
+
+    // Restore cosmetic progress if exists
+    function saveCosmetic() {
+      localStorage.setItem('dinoClickerCosmetic', JSON.stringify(cosmetic));
+    }
+    function loadCosmetic() {
+      const c = localStorage.getItem('dinoClickerCosmetic');
+      if (c) {
+        const loaded = JSON.parse(c);
+        Object.assign(cosmetic, loaded);
+        // Defensive: ensure all new trails/backgrounds are present
+        dinoTrails.forEach((t,i)=>{
+          if (!cosmetic.trails[i]) cosmetic.trails[i] = {...t};
+        });
+        dinoBackgrounds.forEach((b,i)=>{
+          if (!cosmetic.bgs[i]) cosmetic.bgs[i] = {...b};
+        });
+      }
+    }
+    loadCosmetic();
+
+    // Sound
+    let muted = false;
+    const clickAudio = document.getElementById('click-audio');
+    const achieveAudio = document.getElementById('achieve-audio');
+    const upgradeAudio = document.getElementById('upgrade-audio');
+    const eventAudio = document.getElementById('event-audio');
+    function playSound(audio) {
+      if (!muted && audio) {
+        audio.currentTime = 0;
+        audio.play();
+      }
+    }
+
+    // DOM
+    const scoreElem = document.getElementById('score');
+    const dinoImg = document.getElementById('dino-img');
+    const dinoAccessory = document.getElementById('dino-accessory');
+    const upgradeListElem = document.getElementById('upgrade-list');
+    const autoclickerListElem = document.getElementById('autoclicker-list');
+    const achievementListElem = document.getElementById('achievement-list');
+    const saveBtn = document.getElementById('save-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const muteBtn = document.getElementById('mute-btn');
+    const shopBtn = document.getElementById('shop-btn');
+    const prestigeBtn = document.getElementById('prestige-btn');
+    const leaderboardElem = document.getElementById('leaderboard-list');
+    const shopModal = document.getElementById('shop-modal');
+    const closeShopBtn = document.getElementById('close-shop-btn');
+    const colorSwatches = document.getElementById('color-swatches');
+    const hatSwatches = document.getElementById('hat-swatches');
+    const tutorialBtn = document.getElementById('tutorial-btn');
+    const dailyBtn = document.getElementById('daily-btn');
+    const eventBar = document.getElementById('event-bar');
+    const splash = document.getElementById('splash');
+    const startBtn = document.getElementById('start-btn');
+    const trailSwatches = document.getElementById('trail-swatches');
+    const bgSwatches = document.getElementById('bg-swatches');
+
+    // Game State
+    let game = {
+      score: 0,
+      clickPower: 1,
+      upgrades: [
+        { name: "Tiny Arms", cost: 10, multiplier: 2, owned: 0 },
+        { name: "Big Roar", cost: 50, multiplier: 5, owned: 0 },
+        { name: "Jurassic Boost", cost: 200, multiplier: 20, owned: 0 },
+        { name: "Meteor Magnet", cost: 1000, multiplier: 100, owned: 0 },
+        { name: "Time Warp (30s)", cost: 1200, boost: 3, duration: 30000, owned: 0 }
+      ],
+      autoclickers: [
+        {name: "Hatchling", cost: 100, rate: 1, owned:0},
+        {name: "Young Dino", cost: 500, rate: 7, owned:0},
+        {name: "Ancient Fossil", cost: 2500, rate: 30, owned:0}
+      ],
+      achievements: [
+        { name: "First Click!", condition: g => g.score >= 1, unlocked: false },
+        { name: "Dino Enthusiast", condition: g => g.score >= 100, unlocked: false },
+        { name: "Upgrade Unlocked", condition: g => g.upgrades.some(u => u.owned > 0), unlocked: false },
+        { name: "Jurassic Tycoon", condition: g => g.score >= 10000, unlocked: false },
+        { name: "Shop Visitor", condition: g => g.visitedShop, unlocked: false },
+        { name: "Evolved!", condition: g => g.prestige > 0, unlocked: false },
+        { name: "Rare Dino!", condition: g => g.rareUnlocked, unlocked: false },
+        { name: "Daily Collector", condition: g => g.dailyCollected, unlocked: false }
+      ],
+      colors: dinoColors,
+      hats: dinoHats,
+      selectedColor: 0,
+      selectedHat: 0,
+      rareUnlocked: false,
+      visitedShop: false,
+      milestoneIndex: 0,
+      prestige: 0,
+      prestigeBonus: 1,
+      leaderboard: [],
+      dailyCollected: false,
+      lastDaily: "",
+      event: null,
+      eventEnd: 0,
+      timeWarpActive: false,
+      timeWarpEnd: 0
+    };
+
+    // Save/load
+    function saveGame() {
+      localStorage.setItem('dinoClickerSave', JSON.stringify(game));
+      saveCosmetic();
+      updateLeaderboard(game.score);
+    }
+    function loadGame() {
+      const save = localStorage.getItem('dinoClickerSave');
+      if (save) {
+        try {
+          const loaded = JSON.parse(save);
+          Object.assign(game, loaded);
+          if (loaded.upgrades) game.upgrades = loaded.upgrades;
+          if (loaded.autoclickers) game.autoclickers = loaded.autoclickers;
+          if (loaded.achievements) game.achievements = loaded.achievements;
+          if (loaded.colors) game.colors = loaded.colors;
+          if (loaded.hats) game.hats = loaded.hats;
+          if (loaded.leaderboard) game.leaderboard = loaded.leaderboard;
+        } catch (e) { /* ignore */ }
+      }
+      loadCosmetic();
+    }
+    function resetGame() {
+      if (confirm("Are you sure you want to reset your progress?")) {
+        localStorage.removeItem('dinoClickerSave');
+        localStorage.removeItem('dinoClickerCosmetic');
+        game = {
+          score: 0,
+          clickPower: 1,
+          upgrades: [
+            { name: "Tiny Arms", cost: 10, multiplier: 2, owned: 0 },
+            { name: "Big Roar", cost: 50, multiplier: 5, owned: 0 },
+            { name: "Jurassic Boost", cost: 200, multiplier: 20, owned: 0 },
+            { name: "Meteor Magnet", cost: 1000, multiplier: 100, owned: 0 },
+            { name: "Time Warp (30s)", cost: 1200, boost: 3, duration: 30000, owned: 0 }
+          ],
+          autoclickers: [
+            {name: "Hatchling", cost: 100, rate: 1, owned:0},
+            {name: "Young Dino", cost: 500, rate: 7, owned:0},
+            {name: "Ancient Fossil", cost: 2500, rate: 30, owned:0}
+          ],
+          achievements: [
+            { name: "First Click!", condition: g => g.score >= 1, unlocked: false },
+            { name: "Dino Enthusiast", condition: g => g.score >= 100, unlocked: false },
+            { name: "Upgrade Unlocked", condition: g => g.upgrades.some(u => u.owned > 0), unlocked: false },
+            { name: "Jurassic Tycoon", condition: g => g.score >= 10000, unlocked: false },
+            { name: "Shop Visitor", condition: g => g.visitedShop, unlocked: false },
+            { name: "Evolved!", condition: g => g.prestige > 0, unlocked: false },
+            { name: "Rare Dino!", condition: g => g.rareUnlocked, unlocked: false },
+            { name: "Daily Collector", condition: g => g.dailyCollected, unlocked: false }
+          ],
+          colors: dinoColors,
+          hats: dinoHats,
+          selectedColor: 0,
+          selectedHat: 0,
+          rareUnlocked: false,
+          visitedShop: false,
+          milestoneIndex: 0,
+          prestige: 0,
+          prestigeBonus: 1,
+          leaderboard: game.leaderboard || [],
+          dailyCollected: false,
+          lastDaily: "",
+          event: null,
+          eventEnd: 0,
+          timeWarpActive: false,
+          timeWarpEnd: 0
+        };
+        cosmetic = {
+          selectedTrail: 0,
+          selectedBg: 0,
+          trails: JSON.parse(JSON.stringify(dinoTrails)),
+          bgs: JSON.parse(JSON.stringify(dinoBackgrounds))
+        };
+        updateUI(true);
+        saveCosmetic();
+      }
+    }
+
+    // Click Power
+    function getClickPower() {
+      let power = game.clickPower;
+      for (const up of game.upgrades) {
+        if (up.owned && up.multiplier) power += up.owned * up.multiplier;
+      }
+      if (game.timeWarpActive) power *= 3;
+      if (game.event && game.event.type === "double") power *= 2;
+      power *= game.prestigeBonus;
+      return Math.floor(power);
+    }
+
+    // Auto-clicker Power
+    function getAutoPower() {
+      let auto = 0;
+      for (const ac of game.autoclickers) {
+        auto += ac.owned * ac.rate;
+      }
+      if (game.timeWarpActive) auto *= 3;
+      if (game.event && game.event.type === "double") auto *= 2;
+      auto *= game.prestigeBonus;
+      return Math.floor(auto);
+    }
+
+    // Main click
+    function handleClick(e) {
+      game.score += getClickPower();
+      triggerDinoAnimation();
+      showParticles(getClickPower());
+      checkAchievements();
+      playSound(clickAudio);
+      updateUI();
+    }
+
+    // Buy upgrade
+    function buyUpgrade(i) {
+      const up = game.upgrades[i];
+      if (game.score >= up.cost) {
+        game.score -= up.cost;
+        up.owned += 1;
+        up.cost = Math.round(up.cost * 1.18);
+        if (up.boost && !game.timeWarpActive) {
+          game.timeWarpActive = true;
+          game.timeWarpEnd = Date.now() + up.duration;
+          setTimeout(() => {
+            game.timeWarpActive = false;
+            updateUI();
+          }, up.duration);
+        }
+        playSound(upgradeAudio);
+        checkAchievements();
+        updateUI();
+      }
+    }
+
+    // Buy autoclicker
+    function buyAutoclicker(i) {
+      const ac = game.autoclickers[i];
+      if (game.score >= ac.cost) {
+        game.score -= ac.cost;
+        ac.owned += 1;
+        ac.cost = Math.round(ac.cost * 1.27);
+        playSound(upgradeAudio);
+        updateUI();
+      }
+    }
+
+    // Check achievements
+    function checkAchievements() {
+      for (const ach of game.achievements) {
+        if (!ach.unlocked && ach.condition(game)) {
+          ach.unlocked = true;
+          showAchievementToast(ach.name);
+          playSound(achieveAudio);
+        }
+      }
+    }
+
+    // Daily reward
+    function canDaily() {
+      let today = new Date().toDateString();
+      return !game.dailyCollected || game.lastDaily !== today;
+    }
+    function claimDaily() {
+      if (canDaily()) {
+        let today = new Date().toDateString();
+        game.score += 50 * (1 + game.prestige);
+        game.dailyCollected = true;
+        game.lastDaily = today;
+        showAchievementToast("Daily Reward!");
+        checkAchievements();
+        updateUI();
+      }
+    }
+
+    // --- SHOP ENHANCEMENT ---
+    function renderShop() {
+      // Colors
+      colorSwatches.innerHTML = "";
+      game.colors.forEach((c,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'color-swatch' + (game.selectedColor===i?' selected':'');
+        sw.style.background = c.value;
+        sw.title = c.name;
+        sw.onclick = () => {
+          game.selectedColor = i;
+          updateUI();
+          renderShop();
+          saveGame();
+        };
+        colorSwatches.appendChild(sw);
+      });
+      // Hats
+      hatSwatches.innerHTML = "";
+      game.hats.forEach((h,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'hat-swatch' + (game.selectedHat===i?' selected':'');
+        sw.innerHTML = h.src ? `<img src="${h.src}" style="width:30px;height:30px;">` : 'None';
+        sw.title = h.name;
+        sw.onclick = () => {
+          game.selectedHat = i;
+          updateUI();
+          renderShop();
+          saveGame();
+        };
+        hatSwatches.appendChild(sw);
+      });
+      // Trails
+      trailSwatches.innerHTML = "";
+      cosmetic.trails.forEach((t,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'trail-swatch' + (cosmetic.selectedTrail===i?' selected':'') + (!t.unlocked && t.cost>0?' shop-locked':'');
+        sw.innerHTML = t.emoji;
+        sw.title = t.name + (t.cost>0?' ('+t.cost+' pts)':'');
+        sw.onclick = () => {
+          if (!t.unlocked && game.score >= t.cost) {
+            game.score -= t.cost;
+            t.unlocked = true;
+            showAchievementToast("Unlocked: "+t.name+" trail!");
+            updateUI();
+          }
+          if (t.unlocked) {
+            cosmetic.selectedTrail = i;
+            showAchievementToast("Trail set: "+t.name);
+          }
+          renderShop();
+          saveGame();
+        };
+        if (!t.unlocked && t.cost>0) {
+          sw.innerHTML += `<span class="shop-cost">${t.cost}</span>`;
+        }
+        trailSwatches.appendChild(sw);
+      });
+      // Backgrounds
+      bgSwatches.innerHTML = "";
+      cosmetic.bgs.forEach((b,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'bg-swatch' + (cosmetic.selectedBg===i?' selected':'') + (!b.unlocked && b.cost>0?' shop-locked':'');
+        sw.style.background = b.bg;
+        sw.title = b.name + (b.cost>0?' ('+b.cost+' pts)':'');
+        sw.onclick = () => {
+          if (!b.unlocked && game.score >= b.cost) {
+            game.score -= b.cost;
+            b.unlocked = true;
+            showAchievementToast("Unlocked: "+b.name+" bg!");
+            updateUI();
+          }
+          if (b.unlocked) {
+            cosmetic.selectedBg = i;
+            showAchievementToast("Background set: "+b.name);
+          }
+          renderShop();
+          saveGame();
+        };
+        if (!b.unlocked && b.cost>0) {
+          sw.innerHTML += `<span class="shop-cost">${b.cost}</span>`;
+        }
+        bgSwatches.appendChild(sw);
+      });
+    }
+
+    // UI
+    function updateUI(force=false) {
+      scoreElem.textContent = game.score.toLocaleString();
+
+      // Milestone background & dino
+      let dinoImgUrl = dinoImages[getMilestoneIndex(game.score)];
+      // background: use cosmetic if selected and unlocked
+      let bg = backgrounds[getMilestoneIndex(game.score)];
+      if (cosmetic.bgs[cosmetic.selectedBg] && cosmetic.bgs[cosmetic.selectedBg].unlocked)
+        bg = cosmetic.bgs[cosmetic.selectedBg].bg;
+      if (!game.rareUnlocked) {
+        for (const rare of rareDinos) {
+          if (game.score >= rare.score) {
+            dinoImgUrl = rare.img;
+            game.rareUnlocked = true;
+            showAchievementToast("Rare Dino Unlocked!");
+            playSound(eventAudio);
+            checkAchievements();
+            break;
+          }
+        }
+      }
+      document.body.style.background = bg;
+      dinoImg.src = dinoImgUrl;
+      dinoImg.style.background = game.colors[game.selectedColor].value;
+      // Dino accessory
+      if (game.selectedHat && game.hats[game.selectedHat].src) {
+        dinoAccessory.src = game.hats[game.selectedHat].src;
+        dinoAccessory.style.display = "";
+      } else {
+        dinoAccessory.style.display = "none";
+      }
+      // Upgrades
+      upgradeListElem.innerHTML = "";
+      game.upgrades.forEach((up, i) => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <span>${up.name} 
+            <small>(${up.owned} owned${up.multiplier ? ', +' + up.multiplier + '/click' : ''}${up.boost ? ', Boost x' + up.boost : ''})</small>
+          </span>
+          <button ${game.score < up.cost ? "disabled" : ""}>Buy (${up.cost})</button>
+        `;
+        li.querySelector('button').onclick = () => buyUpgrade(i);
+        upgradeListElem.appendChild(li);
+      });
+      // Autoclickers
+      autoclickerListElem.innerHTML = "";
+      game.autoclickers.forEach((ac, i) => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <span>${ac.name} 
+            <small>(${ac.owned} owned, ${ac.rate}/sec)</small>
+          </span>
+          <button ${game.score < ac.cost ? "disabled" : ""}>Buy (${ac.cost})</button>
+        `;
+        li.querySelector('button').onclick = () => buyAutoclicker(i);
+        autoclickerListElem.appendChild(li);
+      });
+      // Achievements
+      achievementListElem.innerHTML = "";
+      game.achievements.forEach(ach => {
+        const li = document.createElement('li');
+        li.className = ach.unlocked ? "unlocked" : "locked";
+        li.textContent = ach.name;
+        achievementListElem.appendChild(li);
+      });
+      // Leaderboard
+      updateLeaderboard();
+      // Prestige
+      prestigeBtn.style.display = (game.score >= 50000) ? "" : "none";
+      prestigeBtn.textContent = "Evolve! (+" + (game.prestigeBonus * 10).toLocaleString() + "% bonus)";
+      // Daily
+      dailyBtn.disabled = !canDaily();
+      // Event bar
+      if (game.event) {
+        eventBar.style.display = "";
+        eventBar.textContent = game.event.text;
+      } else {
+        eventBar.style.display = "none";
+      }
+    }
+
+    // Leaderboard
+    function updateLeaderboard(newScore) {
+      let lb = game.leaderboard || [];
+      if (newScore) {
+        lb.push({score:newScore, date:new Date().toLocaleString()});
+        lb.sort((a,b) => b.score - a.score);
+        lb = lb.slice(0,5);
+        game.leaderboard = lb;
+      }
+      leaderboardElem.innerHTML = "";
+      (lb.length ? lb : []).forEach((entry,i) => {
+        const li = document.createElement('li');
+        li.textContent = `#${i+1}: ${entry.score.toLocaleString()} (${entry.date})`;
+        leaderboardElem.appendChild(li);
+      });
+    }
+
+    // Achievement Toast
+    function showAchievementToast(name) {
+      const toast = document.createElement('div');
+      toast.textContent = `Achievement unlocked: ${name}!`;
+      toast.style.position = 'fixed';
+      toast.style.bottom = '22px';
+      toast.style.left = '50%';
+      toast.style.transform = 'translateX(-50%)';
+      toast.style.background = '#43a047';
+      toast.style.color = '#fff';
+      toast.style.padding = '14px 30px';
+      toast.style.borderRadius = '22px';
+      toast.style.fontSize = '1.13rem';
+      toast.style.boxShadow = '0 4px 16px rgba(60,60,60,0.09)';
+      toast.style.zIndex = '1000';
+      document.body.appendChild(toast);
+      setTimeout(() => { toast.remove(); }, 1850);
+    }
+
+    // Dino Animation
+    function triggerDinoAnimation() {
+      dinoImg.classList.add('clicked');
+      setTimeout(() => dinoImg.classList.remove('clicked'), 220);
+    }
+
+    // Particles (updated to use selected trail)
+    function showParticles(amount) {
+      let trail = cosmetic.trails[cosmetic.selectedTrail]?.emoji || '✨';
+      for (let i = 0; i < Math.min(5, amount); i++) {
+        const p = document.createElement('span');
+        p.className = 'particle';
+        p.textContent = "+" + Math.floor(amount / Math.min(5,amount)) + " " + trail;
+        let x = 60 + Math.random() * 40;
+        let y = 60 + Math.random() * 18;
+        p.style.left = x + "px";
+        p.style.top = y + "px";
+        dinoImg.parentNode.appendChild(p);
+        setTimeout(()=>p.remove(),700);
+      }
+    }
+
+    // Shop
+    function openShop() {
+      shopModal.style.display = "flex";
+      game.visitedShop = true;
+      checkAchievements();
+      renderShop();
+    }
+    function closeShop() {
+      shopModal.style.display = "none";
+    }
+    // End shop enhancements
+
+    // Prestige/Evolve
+    function doPrestige() {
+      if (game.score >= 50000) {
+        updateLeaderboard(game.score);
+        game.prestige += 1;
+        game.prestigeBonus = 1 + game.prestige * 0.1;
+        game.score = 0;
+        game.upgrades.forEach(u=>u.owned=0);
+        game.autoclickers.forEach(a=>a.owned=0);
+        showAchievementToast("Evolved! Permanent bonus earned.");
+        checkAchievements();
+        updateUI();
+      }
+    }
+
+    // Random Events
+    function randomEvent() {
+      if (game.event) return;
+      let roll = Math.random();
+      if (roll < 0.04) { // 4% chance
+        game.event = {type:"double",text:"Double Points! (30sec)"};
+        game.eventEnd = Date.now() + 30000;
+        playSound(eventAudio);
+        setTimeout(()=>{game.event = null; updateUI();},30000);
+        updateUI();
+      } else if (roll < 0.07) { // 3% chance
+        game.event = {type:"meteor",text:"Meteor Shower! Click for bonus particles (20sec)"};
+        game.eventEnd = Date.now() + 20000;
+        playSound(eventAudio);
+        setTimeout(()=>{game.event = null; updateUI();},20000);
+        updateUI();
+      }
+    }
+
+    // Tutorial
+    function showTutorial() {
+      if (document.getElementById('tutorial')) {
+        document.getElementById('tutorial').style.display = "";
+      } else {
+        const tut = document.createElement('div');
+        tut.id = 'tutorial';
+        tut.innerHTML = `
+          <span><strong>How to Play:</strong></span>
+          <ul>
+            <li>Click the dino or press <kbd>Space</kbd> to earn points.</li>
+            <li>Buy upgrades and auto-clickers for more points.</li>
+            <li>Use the shop to customize your dino's color or hat, trail, and background.</li>
+            <li>Unlock achievements and rare dino skins!</li>
+            <li>Occasional random events give bonuses!</li>
+            <li>Prestige/Evolve for permanent bonuses.</li>
+            <li>Daily rewards for returning!</li>
+            <li>Mute sound, reset progress, or save manually.</li>
+            <li>View your best scores in the leaderboard.</li>
+          </ul>
+          <button id="close-tutorial-btn">Close Tutorial</button>
+        `;
+        document.body.appendChild(tut);
+        document.getElementById('close-tutorial-btn').onclick = ()=>{tut.style.display="none";};
+      }
+    }
+    if (document.getElementById('close-tutorial-btn'))
+      document.getElementById('close-tutorial-btn').onclick = ()=>{document.getElementById('tutorial').style.display="none";};
+
+    // Accessibility
+    dinoImg.addEventListener('keydown', e=>{
+      if (e.key===" " || e.key==="Enter") {
+        handleClick();
+      }
+    });
+
+    // --- Event listeners ---
+    dinoImg.addEventListener('click', handleClick);
+    saveBtn.addEventListener('click', () => { saveGame(); showAchievementToast("Game Saved"); });
+    resetBtn.addEventListener('click', resetGame);
+    muteBtn.addEventListener('click', ()=>{muted=!muted; muteBtn.textContent=muted?"Unmute":"Mute";});
+    shopBtn.addEventListener('click', openShop);
+    closeShopBtn.addEventListener('click', closeShop);
+    prestigeBtn.addEventListener('click', doPrestige);
+    tutorialBtn.addEventListener('click', showTutorial);
+    dailyBtn.addEventListener('click', claimDaily);
+
+    // Splash screen
+    startBtn.addEventListener('click', ()=>{splash.style.display='none';});
+    setTimeout(()=>{splash.style.display='none';}, 4000);
+
+    // --- Init ---
+    loadGame();
+    checkAchievements();
+    updateUI(true);
+
+    // Shop modal accessibility
+    shopModal.addEventListener('click', e => {
+      if (e.target === shopModal) closeShop();
+    });
+
+    // --- Auto-clickers + Events ---
+    setInterval(() => {
+      if (getAutoPower()) {
+        game.score += getAutoPower();
+        randomEvent();
+        updateUI();
+      }
+      if (game.timeWarpActive && Date.now() > game.timeWarpEnd) {
+        game.timeWarpActive = false;
+        updateUI();
+      }
+    }, 1000);
+
+    // --- Auto-save every minute ---
+    setInterval(saveGame, 60000);
+
+    // --- Idle blink animation ---
+    dinoImg.classList.add('dino-blink');
+
+    // --- Touch support ---
+    dinoImg.addEventListener('touchstart', handleClick);
+
+    // --- Auto Clicker Enhancement ---
+    let autoClickerInterval = null;
+    let autoClickerActive = false;
+    const autoClickerBtn = document.getElementById('autoclicker-toggle-btn');
+    const autoClickerSpeedInput = document.getElementById('autoclicker-speed');
+
+    function startAutoClicker() {
+      if (autoClickerInterval) clearInterval(autoClickerInterval);
+      let cps = Math.max(1, Math.min(20, parseInt(autoClickerSpeedInput.value) || 1));
+      autoClickerInterval = setInterval(() => {
+        // simulate a Dino click
+        handleClick();
+      }, 1000 / cps);
+      autoClickerActive = true;
+      autoClickerBtn.textContent = "Stop Auto Clicker";
+      autoClickerBtn.setAttribute("aria-pressed", "true");
+    }
+
+    function stopAutoClicker() {
+      if (autoClickerInterval) clearInterval(autoClickerInterval);
+      autoClickerInterval = null;
+      autoClickerActive = false;
+      autoClickerBtn.textContent = "Start Auto Clicker";
+      autoClickerBtn.setAttribute("aria-pressed", "false");
+    }
+
+    autoClickerBtn.addEventListener('click', function () {
+      if (autoClickerActive) {
+        stopAutoClicker();
+      } else {
+        startAutoClicker();
+      }
+    });
+
+    autoClickerSpeedInput.addEventListener('change', function () {
+      if (autoClickerActive) {
+        startAutoClicker(); // restart with new speed
+      }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && autoClickerActive) {
+        stopAutoClicker();
+      }
+    });
+    // --- End of auto clicker enhancement ---
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Dino Clicker by James Simpson</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="description" content="The ultimate Dino Clicker game, by James Simpson. Rare dinos, upgrades, prestige, leaderboards, cosmetics, and more!">
+  <link rel="icon" href="https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png">
+  <style>
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: linear-gradient(120deg,#e0f7fa,#ffe082);
+      transition: background 1s;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      color: #222;
+    }
+    header {
+      margin-top: 32px;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+    h1 {
+      font-size: 2.5rem;
+      color: #388e3c;
+      margin-bottom: 0.3rem;
+      text-shadow: 0 2px 8px #fff17688;
+      font-family: 'Segoe UI', 'Arial Black', Arial, sans-serif;
+      letter-spacing: 2px;
+    }
+    #splash {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: fixed;
+      left: 0; top: 0; width: 100vw; height: 100vh;
+      background: linear-gradient(120deg,#ffe082,#e0f7fa 80%);
+      z-index: 9999;
+      animation: fadeInSplash 1.6s;
+    }
+    @keyframes fadeInSplash {
+      0% { opacity:0; }
+      100% { opacity:1; }
+    }
+    #splash h1 {
+      font-size: 2.8rem;
+      color: #388e3c;
+    }
+    #splash h2 {
+      color: #ff7043;
+      font-size: 1.2rem;
+      margin-top: 0;
+    }
+    #splash p {
+      color: #444;
+      margin-top: 12px;
+      font-size: 1.1rem;
+    }
+    #splash button {
+      background: linear-gradient(90deg,#388e3c,#ffe082);
+      color: #fff;
+      font-size: 1.1rem;
+      border: none;
+      border-radius: 12px;
+      padding: 16px 35px;
+      margin-top: 24px;
+      cursor: pointer;
+      font-weight: bold;
+      box-shadow: 0 2px 12px #388e3c44;
+      transition: background 0.25s;
+    }
+    #splash button:hover {
+      background: linear-gradient(90deg,#ffd600,#388e3c);
+      color: #222;
+    }
+    .leaderboard {
+      margin: 10px auto 16px;
+      padding: 8px 16px;
+      background: #fffde7cc;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px #ffc10722;
+      width: 350px;
+      max-width: 98vw;
+      font-size: 1.1rem;
+    }
+    #game-container {
+      background: #fffde7;
+      border-radius: 18px;
+      box-shadow: 0 6px 24px rgba(60,60,60,0.08);
+      padding: 32px 24px;
+      min-width: 320px;
+      max-width: 410px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: 22px;
+      position: relative;
+      z-index: 1;
+      animation: fadeInMain 1.3s;
+    }
+    @keyframes fadeInMain {
+      0% { opacity: 0; transform: scale(0.95);}
+      100% { opacity: 1; transform: scale(1);}
+    }
+    #dino-img {
+      width: 120px;
+      height: 120px;
+      margin-bottom: 18px;
+      transition: transform 0.25s cubic-bezier(.6,-0.28,.74,.05), filter 0.9s;
+      will-change: transform, filter;
+      cursor: pointer;
+      background: none;
+      border-radius: 12px;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.08);
+      position: relative;
+      z-index: 2;
+      outline: none;
+      animation: dinoIdleFloat 3.8s infinite cubic-bezier(0.77,0,0.175,1);
+    }
+    @keyframes dinoIdleFloat {
+      0%,100% { transform: translateY(0);}
+      50% { transform: translateY(-12px);}
+    }
+    #dino-img.clicked {
+      animation: dinoBounce 0.33s;
+      filter: brightness(1.2) drop-shadow(0 0 12px #388e3c88);
+    }
+    @keyframes dinoBounce {
+      0% { transform: scale(1) rotate(0deg);}
+      30% {transform: scale(1.16) rotate(-8deg);}
+      80% {transform: scale(0.96) rotate(3deg);}
+      100% {transform: scale(1) rotate(0deg);}
+    }
+    .dino-blink {
+      animation: dinoBlink 2.2s infinite;
+    }
+    @keyframes dinoBlink {
+      0%, 97% { filter: none;}
+      98%,100% { filter: brightness(0.6);}
+    }
+    .dino-accessory {
+      position: absolute;
+      top: 0; left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 3;
+      width: 50px;
+      height: 50px;
+      transition: opacity 0.4s;
+    }
+    #score {
+      font-size: 2.1rem;
+      color: #e65100;
+      font-weight: bold;
+      margin: 10px 0 22px 0;
+      text-shadow: 0 2px 8px #fff17644;
+      letter-spacing: 1px;
+    }
+    .upgrade-list, .achievement-list, .autoclicker-list {
+      width: 100%;
+      margin: 18px 0;
+      padding: 0;
+      list-style: none;
+    }
+    .upgrade-list li, .achievement-list li, .autoclicker-list li {
+      background: #ffe0b2;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 1rem;
+      box-shadow: 0 2px 9px #ffd60022;
+    }
+    .upgrade-list button, .autoclicker-list button {
+      padding: 3px 12px;
+      border: none;
+      border-radius: 5px;
+      background: #388e3c;
+      color: #fff;
+      cursor: pointer;
+      transition: background 0.18s;
+      font-weight: bold;
+    }
+    .upgrade-list button:disabled, .autoclicker-list button:disabled {
+      background: #bdbdbd;
+      cursor: not-allowed;
+    }
+    .achievement-list li.unlocked {
+      background: #c8e6c9;
+      color: #388e3c;
+      font-weight: bold;
+      animation: unlockAchieve 1.2s;
+      box-shadow: 0 2px 12px #43a04755;
+    }
+    @keyframes unlockAchieve {
+      0% { background: #ffe0b2; color: #388e3c; transform: scale(1);}
+      30% { background: #c8e6c9; color: #43a047; transform: scale(1.16);}
+      60% { background: #c8e6c9; color: #388e3c; transform: scale(1.08);}
+      100% { background: #c8e6c9; color: #388e3c; transform: scale(1);}
+    }
+    .achievement-list li.locked {
+      opacity: 0.5;
+    }
+    .main-btn {
+      margin: 12px 6px;
+      padding: 7px 18px;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      cursor: pointer;
+      background: #0277bd;
+      color: #fff;
+      transition: background 0.18s;
+      font-weight: bold;
+      box-shadow: 0 2px 12px #388e3c22;
+    }
+    #reset-btn { background: #d32f2f; }
+    #prestige-btn {
+      background: linear-gradient(90deg,#ff7043 60%,#ffcc80);
+      color: #fff;
+      border: 2px solid #ff7043;
+      font-weight: bold;
+      animation: prestigeFlash 2s infinite;
+      box-shadow: 0 2px 12px #ff704322;
+    }
+    @keyframes prestigeFlash {
+      0%,100% { box-shadow: 0 0 8px #ff7043cc; }
+      50% { box-shadow: 0 0 18px #ffcc80cc; }
+    }
+    #mute-btn { background: #ffc107; color: #333; }
+    #shop-btn { background: #43a047; }
+    #tutorial-btn { background: #f48fb1; color: #222;}
+    #daily-btn { background: #fdd835; color: #222;}
+    .particle {
+      position: absolute;
+      pointer-events: none;
+      font-size: 1.4rem;
+      opacity: 0.9;
+      animation: particleFly 0.7s forwards;
+      z-index: 10;
+      user-select: none;
+      text-shadow: 0 2px 8px #fff17699;
+      font-weight: bold;
+    }
+    @keyframes particleFly {
+      0% { transform: translateY(0) scale(1); opacity: 1;}
+      70% { transform: translateY(-60px) scale(1.2); opacity: 0.7;}
+      100% { transform: translateY(-80px) scale(0.6); opacity: 0;}
+    }
+    #shop-modal {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(33,33,33,0.58);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    #shop-content {
+      background: #fffde7;
+      border-radius: 22px;
+      box-shadow: 0 8px 32px #0005;
+      padding: 32px 20px;
+      width: 350px;
+      max-width: 96vw;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      animation: fadeInMain 1.1s;
+    }
+    #close-shop-btn {
+      position: absolute;
+      right: 18px; top: 16px;
+      font-size: 1.2rem;
+      background: none;
+      border: none;
+      color: #d32f2f;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .shop-row {
+      margin: 16px 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .color-swatch {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      margin: 0 6px;
+      border: 2px solid #888;
+      cursor: pointer;
+      transition: border 0.2s;
+      box-shadow: 0 2px 8px #ffd60044;
+    }
+    .color-swatch.selected {
+      border: 3px solid #388e3c;
+      box-shadow: 0 0 8px #43a04777;
+    }
+    .hat-swatch {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      margin: 0 6px;
+      border: 2px solid #888;
+      background: #fff;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: border 0.2s;
+      box-shadow: 0 2px 8px #ffd60033;
+    }
+    .hat-swatch.selected {
+      border: 3px solid #ff7043;
+      box-shadow: 0 0 8px #ff704377;
+    }
+    #event-bar {
+      width: 100%;
+      min-height: 32px;
+      text-align: center;
+      font-weight: bold;
+      font-size: 1.15rem;
+      color: #d32f2f;
+      background: #fffde7cc;
+      border-radius: 8px;
+      margin: 10px 0 0 0;
+      box-shadow: 0 2px 8px #ffc10722;
+      display: none;
+      animation: fadeInMain 0.6s;
+    }
+    #credits {
+      text-align: center;
+      color: #666;
+      font-size: 1rem;
+      margin-bottom: 16px;
+      margin-top: -10px;
+      opacity: 0.7;
+      letter-spacing: 1px;
+      font-family: 'Segoe UI', Arial, sans-serif;
+    }
+    @media (max-width: 600px) {
+      .leaderboard { width: 97vw;}
+      #game-container { min-width: 95vw; padding: 18px 3vw;}
+      h1 { font-size: 2rem;}
+      #score { font-size: 1.3rem;}
+      #splash h1 {font-size:2rem;}
+      #splash {padding:10px;}
+      #shop-content {width:90vw;}
+    }
+  </style>
+</head>
+<body>
+  <div id="splash">
+    <h1>Dino Clicker</h1>
+    <h2>by James Simpson</h2>
+    <p>Welcome to the <b>ultimate</b> dino clicker experience! <br>
+      Click to earn points, unlock upgrades, rare dinos, prestige, cosmetics, and climb the leaderboard.<br>
+      <small>Touch, click, or press space!</small>
+    </p>
+    <button id="start-btn" aria-label="Start Dino Clicker">Start Game</button>
+  </div>
+  <header>
+    <h1>Dino Clicker</h1>
+    <div id="credits">by James Simpson</div>
+    <p style="margin-top:-10px;">Build your dino empire! Unlock rare dinos, prestige, leaderboard, and more.</p>
+  </header>
+  <div class="leaderboard" id="leaderboard">
+    <strong>Leaderboard:</strong>
+    <ul id="leaderboard-list" style="padding-left: 1em;"></ul>
+  </div>
+  <main>
+    <section id="game-container">
+      <div style="position:relative;display:inline-block;">
+        <img 
+          id="dino-img" 
+          src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png" 
+          alt="Dino" 
+          title="Click Me!"
+          tabindex="0"
+          aria-label="Dino image, press space or click to earn points."
+        />
+        <img id="dino-accessory" class="dino-accessory" src="" style="display:none;" alt="Accessory" />
+      </div>
+      <div id="score">0</div>
+      <div id="event-bar"></div>
+      <ul class="upgrade-list" id="upgrade-list"></ul>
+      <ul class="autoclicker-list" id="autoclicker-list"></ul>
+      <ul class="achievement-list" id="achievement-list"></ul>
+      <div>
+        <button id="shop-btn" class="main-btn">Shop</button>
+        <button id="save-btn" class="main-btn">Save</button>
+        <button id="reset-btn" class="main-btn">Reset</button>
+        <button id="mute-btn" class="main-btn">Mute</button>
+        <button id="prestige-btn" class="main-btn" style="display:none;">Evolve!</button>
+        <button id="tutorial-btn" class="main-btn">Tutorial</button>
+        <button id="daily-btn" class="main-btn">Claim Daily</button>
+      </div>
+    </section>
+  </main>
+  <!-- Shop Modal -->
+  <div id="shop-modal">
+    <div id="shop-content">
+      <button id="close-shop-btn">&times;</button>
+      <h2>🛒 Dino Shop</h2>
+      <div class="shop-row">
+        <label><strong>Choose Dino Color:</strong></label>
+        <div id="color-swatches"></div>
+      </div>
+      <div class="shop-row">
+        <label><strong>Choose Dino Hat:</strong></label>
+        <div id="hat-swatches"></div>
+      </div>
+      <small style="margin-top:10px;">Cosmetics are just for fun!</small>
+    </div>
+  </div>
+  <!-- Sound -->
+  <audio id="click-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_12c6b7bcd1.mp3"></audio>
+  <audio id="achieve-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_1352b4c097.mp3"></audio>
+  <audio id="upgrade-audio" src="https://cdn.pixabay.com/audio/2022/08/20/audio_124d4e4a2e.mp3"></audio>
+  <audio id="event-audio" src="https://cdn.pixabay.com/audio/2023/02/24/audio_126f3802d4.mp3"></audio>
+  <script type="module">
+    // ---- Milestone backgrounds and dino images ----
+    const backgrounds = [
+      "linear-gradient(120deg,#e0f7fa,#ffe082)",           // 0-9
+      "linear-gradient(120deg,#aed581,#fff176)",           // 10-99
+      "linear-gradient(120deg,#f48fb1,#81d4fa)",           // 100-999
+      "linear-gradient(120deg,#9575cd,#ffcc80)",           // 1000-9999
+      "linear-gradient(120deg,#ff7043,#8d6e63)",           // 10000-99999
+      "linear-gradient(120deg,#212121,#cfd8dc)",           // 100000+
+    ];
+    const dinoImages = [
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f995.png", // Standard green
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f996.png", // Sauropod
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f994.png", // T-rex skull
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f993.png", // Triceratops
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f40d.png", // Snake (for fun)
+      "https://raw.githubusercontent.com/twitter/twemoji/master/assets/72x72/1f982.png", // Beetle (for fun)
+    ];
+    // Rare dino unlocks!
+    const rareDinos = [
+      {score: 999999, img:"https://em-content.zobj.net/source/twitter/72x72/1f996.png"}, // Golden Sauropod
+      {score: 5000000, img:"https://em-content.zobj.net/source/twitter/72x72/1f995.png"}, // Golden T-Rex
+    ];
+    function getMilestoneIndex(score) {
+      if (score >= 100000) return 5;
+      if (score >= 10000) return 4;
+      if (score >= 1000) return 3;
+      if (score >= 100) return 2;
+      if (score >= 10) return 1;
+      return 0;
+    }
+
+    // Cosmetics
+    const dinoColors = [
+      {name:'Green', value:'#7be86c'}, 
+      {name:'Blue', value:'#7fc9e8'}, 
+      {name:'Pink', value:'#f990b4'}, 
+      {name:'Yellow', value:'#ffe082'}, 
+      {name:'Purple', value:'#b47ae8'}, 
+      {name:'Dark', value:'#212121'}
+    ];
+    const dinoHats = [
+      {name:'None', src:''},
+      {name:'Crown', src:'https://em-content.zobj.net/source/twitter/72x72/1f451.png'},
+      {name:'Party', src:'https://em-content.zobj.net/source/twitter/72x72/1f38a.png'},
+      {name:'Wizard', src:'https://em-content.zobj.net/source/twitter/72x72/1f9d9-200d-2642-fe0f.png'},
+      {name:'Cap', src:'https://em-content.zobj.net/source/twitter/72x72/1f9e2.png'},
+      {name:'Leaf', src:'https://em-content.zobj.net/source/twitter/72x72/1fab5.png'}
+    ];
+
+    // Sound
+    let muted = false;
+    const clickAudio = document.getElementById('click-audio');
+    const achieveAudio = document.getElementById('achieve-audio');
+    const upgradeAudio = document.getElementById('upgrade-audio');
+    const eventAudio = document.getElementById('event-audio');
+    function playSound(audio) {
+      if (!muted && audio) {
+        audio.currentTime = 0;
+        audio.play();
+      }
+    }
+
+    // DOM
+    const scoreElem = document.getElementById('score');
+    const dinoImg = document.getElementById('dino-img');
+    const dinoAccessory = document.getElementById('dino-accessory');
+    const upgradeListElem = document.getElementById('upgrade-list');
+    const autoclickerListElem = document.getElementById('autoclicker-list');
+    const achievementListElem = document.getElementById('achievement-list');
+    const saveBtn = document.getElementById('save-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const muteBtn = document.getElementById('mute-btn');
+    const shopBtn = document.getElementById('shop-btn');
+    const prestigeBtn = document.getElementById('prestige-btn');
+    const leaderboardElem = document.getElementById('leaderboard-list');
+    const shopModal = document.getElementById('shop-modal');
+    const closeShopBtn = document.getElementById('close-shop-btn');
+    const colorSwatches = document.getElementById('color-swatches');
+    const hatSwatches = document.getElementById('hat-swatches');
+    const tutorialBtn = document.getElementById('tutorial-btn');
+    const dailyBtn = document.getElementById('daily-btn');
+    const eventBar = document.getElementById('event-bar');
+    const splash = document.getElementById('splash');
+    const startBtn = document.getElementById('start-btn');
+
+    // Game State
+    let game = {
+      score: 0,
+      clickPower: 1,
+      upgrades: [
+        { name: "Tiny Arms", cost: 10, multiplier: 2, owned: 0 },
+        { name: "Big Roar", cost: 50, multiplier: 5, owned: 0 },
+        { name: "Jurassic Boost", cost: 200, multiplier: 20, owned: 0 },
+        { name: "Meteor Magnet", cost: 1000, multiplier: 100, owned: 0 },
+        { name: "Time Warp (30s)", cost: 1200, boost: 3, duration: 30000, owned: 0 }
+      ],
+      autoclickers: [
+        {name: "Hatchling", cost: 100, rate: 1, owned:0},
+        {name: "Young Dino", cost: 500, rate: 7, owned:0},
+        {name: "Ancient Fossil", cost: 2500, rate: 30, owned:0}
+      ],
+      achievements: [
+        { name: "First Click!", condition: g => g.score >= 1, unlocked: false },
+        { name: "Dino Enthusiast", condition: g => g.score >= 100, unlocked: false },
+        { name: "Upgrade Unlocked", condition: g => g.upgrades.some(u => u.owned > 0), unlocked: false },
+        { name: "Jurassic Tycoon", condition: g => g.score >= 10000, unlocked: false },
+        { name: "Shop Visitor", condition: g => g.visitedShop, unlocked: false },
+        { name: "Evolved!", condition: g => g.prestige > 0, unlocked: false },
+        { name: "Rare Dino!", condition: g => g.rareUnlocked, unlocked: false },
+        { name: "Daily Collector", condition: g => g.dailyCollected, unlocked: false }
+      ],
+      colors: dinoColors,
+      hats: dinoHats,
+      selectedColor: 0,
+      selectedHat: 0,
+      rareUnlocked: false,
+      visitedShop: false,
+      milestoneIndex: 0,
+      prestige: 0,
+      prestigeBonus: 1,
+      leaderboard: [],
+      dailyCollected: false,
+      lastDaily: "",
+      event: null,
+      eventEnd: 0,
+      timeWarpActive: false,
+      timeWarpEnd: 0
+    };
+
+    // Save/load
+    function saveGame() {
+      localStorage.setItem('dinoClickerSave', JSON.stringify(game));
+      updateLeaderboard(game.score);
+    }
+    function loadGame() {
+      const save = localStorage.getItem('dinoClickerSave');
+      if (save) {
+        try {
+          const loaded = JSON.parse(save);
+          Object.assign(game, loaded);
+          if (loaded.upgrades) game.upgrades = loaded.upgrades;
+          if (loaded.autoclickers) game.autoclickers = loaded.autoclickers;
+          if (loaded.achievements) game.achievements = loaded.achievements;
+          if (loaded.colors) game.colors = loaded.colors;
+          if (loaded.hats) game.hats = loaded.hats;
+          if (loaded.leaderboard) game.leaderboard = loaded.leaderboard;
+        } catch (e) { /* ignore */ }
+      }
+    }
+    function resetGame() {
+      if (confirm("Are you sure you want to reset your progress?")) {
+        localStorage.removeItem('dinoClickerSave');
+        game = {
+          score: 0,
+          clickPower: 1,
+          upgrades: [
+            { name: "Tiny Arms", cost: 10, multiplier: 2, owned: 0 },
+            { name: "Big Roar", cost: 50, multiplier: 5, owned: 0 },
+            { name: "Jurassic Boost", cost: 200, multiplier: 20, owned: 0 },
+            { name: "Meteor Magnet", cost: 1000, multiplier: 100, owned: 0 },
+            { name: "Time Warp (30s)", cost: 1200, boost: 3, duration: 30000, owned: 0 }
+          ],
+          autoclickers: [
+            {name: "Hatchling", cost: 100, rate: 1, owned:0},
+            {name: "Young Dino", cost: 500, rate: 7, owned:0},
+            {name: "Ancient Fossil", cost: 2500, rate: 30, owned:0}
+          ],
+          achievements: [
+            { name: "First Click!", condition: g => g.score >= 1, unlocked: false },
+            { name: "Dino Enthusiast", condition: g => g.score >= 100, unlocked: false },
+            { name: "Upgrade Unlocked", condition: g => g.upgrades.some(u => u.owned > 0), unlocked: false },
+            { name: "Jurassic Tycoon", condition: g => g.score >= 10000, unlocked: false },
+            { name: "Shop Visitor", condition: g => g.visitedShop, unlocked: false },
+            { name: "Evolved!", condition: g => g.prestige > 0, unlocked: false },
+            { name: "Rare Dino!", condition: g => g.rareUnlocked, unlocked: false },
+            { name: "Daily Collector", condition: g => g.dailyCollected, unlocked: false }
+          ],
+          colors: dinoColors,
+          hats: dinoHats,
+          selectedColor: 0,
+          selectedHat: 0,
+          rareUnlocked: false,
+          visitedShop: false,
+          milestoneIndex: 0,
+          prestige: 0,
+          prestigeBonus: 1,
+          leaderboard: game.leaderboard || [],
+          dailyCollected: false,
+          lastDaily: "",
+          event: null,
+          eventEnd: 0,
+          timeWarpActive: false,
+          timeWarpEnd: 0
+        };
+        updateUI(true);
+      }
+    }
+
+    // Click Power
+    function getClickPower() {
+      let power = game.clickPower;
+      for (const up of game.upgrades) {
+        if (up.owned && up.multiplier) power += up.owned * up.multiplier;
+      }
+      if (game.timeWarpActive) power *= 3;
+      if (game.event && game.event.type === "double") power *= 2;
+      power *= game.prestigeBonus;
+      return Math.floor(power);
+    }
+
+    // Auto-clicker Power
+    function getAutoPower() {
+      let auto = 0;
+      for (const ac of game.autoclickers) {
+        auto += ac.owned * ac.rate;
+      }
+      if (game.timeWarpActive) auto *= 3;
+      if (game.event && game.event.type === "double") auto *= 2;
+      auto *= game.prestigeBonus;
+      return Math.floor(auto);
+    }
+
+    // Main click
+    function handleClick(e) {
+      game.score += getClickPower();
+      triggerDinoAnimation();
+      showParticles(getClickPower());
+      checkAchievements();
+      playSound(clickAudio);
+      updateUI();
+    }
+
+    // Buy upgrade
+    function buyUpgrade(i) {
+      const up = game.upgrades[i];
+      if (game.score >= up.cost) {
+        game.score -= up.cost;
+        up.owned += 1;
+        up.cost = Math.round(up.cost * 1.18);
+        if (up.boost && !game.timeWarpActive) {
+          game.timeWarpActive = true;
+          game.timeWarpEnd = Date.now() + up.duration;
+          setTimeout(() => {
+            game.timeWarpActive = false;
+            updateUI();
+          }, up.duration);
+        }
+        playSound(upgradeAudio);
+        checkAchievements();
+        updateUI();
+      }
+    }
+
+    // Buy autoclicker
+    function buyAutoclicker(i) {
+      const ac = game.autoclickers[i];
+      if (game.score >= ac.cost) {
+        game.score -= ac.cost;
+        ac.owned += 1;
+        ac.cost = Math.round(ac.cost * 1.27);
+        playSound(upgradeAudio);
+        updateUI();
+      }
+    }
+
+    // Check achievements
+    function checkAchievements() {
+      for (const ach of game.achievements) {
+        if (!ach.unlocked && ach.condition(game)) {
+          ach.unlocked = true;
+          showAchievementToast(ach.name);
+          playSound(achieveAudio);
+        }
+      }
+    }
+
+    // Daily reward
+    function canDaily() {
+      let today = new Date().toDateString();
+      return !game.dailyCollected || game.lastDaily !== today;
+    }
+    function claimDaily() {
+      if (canDaily()) {
+        let today = new Date().toDateString();
+        game.score += 50 * (1 + game.prestige);
+        game.dailyCollected = true;
+        game.lastDaily = today;
+        showAchievementToast("Daily Reward!");
+        checkAchievements();
+        updateUI();
+      }
+    }
+
+    // UI
+    function updateUI(force=false) {
+      scoreElem.textContent = game.score.toLocaleString();
+
+      // Milestone background & dino
+      let dinoImgUrl = dinoImages[getMilestoneIndex(game.score)];
+      let bg = backgrounds[getMilestoneIndex(game.score)];
+      if (!game.rareUnlocked) {
+        for (const rare of rareDinos) {
+          if (game.score >= rare.score) {
+            dinoImgUrl = rare.img;
+            game.rareUnlocked = true;
+            showAchievementToast("Rare Dino Unlocked!");
+            playSound(eventAudio);
+            checkAchievements();
+            break;
+          }
+        }
+      }
+      document.body.style.background = bg;
+      dinoImg.src = dinoImgUrl;
+      dinoImg.style.background = game.colors[game.selectedColor].value;
+      // Dino accessory
+      if (game.selectedHat && game.hats[game.selectedHat].src) {
+        dinoAccessory.src = game.hats[game.selectedHat].src;
+        dinoAccessory.style.display = "";
+      } else {
+        dinoAccessory.style.display = "none";
+      }
+      // Upgrades
+      upgradeListElem.innerHTML = "";
+      game.upgrades.forEach((up, i) => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <span>${up.name} 
+            <small>(${up.owned} owned${up.multiplier ? ', +' + up.multiplier + '/click' : ''}${up.boost ? ', Boost x' + up.boost : ''})</small>
+          </span>
+          <button ${game.score < up.cost ? "disabled" : ""}>Buy (${up.cost})</button>
+        `;
+        li.querySelector('button').onclick = () => buyUpgrade(i);
+        upgradeListElem.appendChild(li);
+      });
+      // Autoclickers
+      autoclickerListElem.innerHTML = "";
+      game.autoclickers.forEach((ac, i) => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <span>${ac.name} 
+            <small>(${ac.owned} owned, ${ac.rate}/sec)</small>
+          </span>
+          <button ${game.score < ac.cost ? "disabled" : ""}>Buy (${ac.cost})</button>
+        `;
+        li.querySelector('button').onclick = () => buyAutoclicker(i);
+        autoclickerListElem.appendChild(li);
+      });
+      // Achievements
+      achievementListElem.innerHTML = "";
+      game.achievements.forEach(ach => {
+        const li = document.createElement('li');
+        li.className = ach.unlocked ? "unlocked" : "locked";
+        li.textContent = ach.name;
+        achievementListElem.appendChild(li);
+      });
+      // Leaderboard
+      updateLeaderboard();
+      // Prestige
+      prestigeBtn.style.display = (game.score >= 50000) ? "" : "none";
+      prestigeBtn.textContent = "Evolve! (+" + (game.prestigeBonus * 10).toLocaleString() + "% bonus)";
+      // Daily
+      dailyBtn.disabled = !canDaily();
+      // Event bar
+      if (game.event) {
+        eventBar.style.display = "";
+        eventBar.textContent = game.event.text;
+      } else {
+        eventBar.style.display = "none";
+      }
+    }
+
+    // Leaderboard
+    function updateLeaderboard(newScore) {
+      let lb = game.leaderboard || [];
+      if (newScore) {
+        lb.push({score:newScore, date:new Date().toLocaleString()});
+        lb.sort((a,b) => b.score - a.score);
+        lb = lb.slice(0,5);
+        game.leaderboard = lb;
+      }
+      leaderboardElem.innerHTML = "";
+      (lb.length ? lb : []).forEach((entry,i) => {
+        const li = document.createElement('li');
+        li.textContent = `#${i+1}: ${entry.score.toLocaleString()} (${entry.date})`;
+        leaderboardElem.appendChild(li);
+      });
+    }
+
+    // Achievement Toast
+    function showAchievementToast(name) {
+      const toast = document.createElement('div');
+      toast.textContent = `Achievement unlocked: ${name}!`;
+      toast.style.position = 'fixed';
+      toast.style.bottom = '22px';
+      toast.style.left = '50%';
+      toast.style.transform = 'translateX(-50%)';
+      toast.style.background = '#43a047';
+      toast.style.color = '#fff';
+      toast.style.padding = '14px 30px';
+      toast.style.borderRadius = '22px';
+      toast.style.fontSize = '1.13rem';
+      toast.style.boxShadow = '0 4px 16px rgba(60,60,60,0.09)';
+      toast.style.zIndex = '1000';
+      document.body.appendChild(toast);
+      setTimeout(() => { toast.remove(); }, 1850);
+    }
+
+    // Dino Animation
+    function triggerDinoAnimation() {
+      dinoImg.classList.add('clicked');
+      setTimeout(() => dinoImg.classList.remove('clicked'), 220);
+    }
+
+    // Particles
+    function showParticles(amount) {
+      for (let i = 0; i < Math.min(5, amount); i++) {
+        const p = document.createElement('span');
+        p.className = 'particle';
+        p.textContent = "+" + Math.floor(amount / Math.min(5,amount));
+        let x = 60 + Math.random() * 40;
+        let y = 60 + Math.random() * 18;
+        p.style.left = x + "px";
+        p.style.top = y + "px";
+        dinoImg.parentNode.appendChild(p);
+        setTimeout(()=>p.remove(),700);
+      }
+    }
+
+    // Shop
+    function openShop() {
+      shopModal.style.display = "flex";
+      game.visitedShop = true;
+      checkAchievements();
+      renderShop();
+    }
+    function closeShop() {
+      shopModal.style.display = "none";
+    }
+    function renderShop() {
+      // Colors
+      colorSwatches.innerHTML = "";
+      game.colors.forEach((c,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'color-swatch' + (game.selectedColor===i?' selected':'');
+        sw.style.background = c.value;
+        sw.title = c.name;
+        sw.onclick = () => {
+          game.selectedColor = i;
+          updateUI();
+          renderShop();
+        };
+        colorSwatches.appendChild(sw);
+      });
+      // Hats
+      hatSwatches.innerHTML = "";
+      game.hats.forEach((h,i) => {
+        const sw = document.createElement('span');
+        sw.className = 'hat-swatch' + (game.selectedHat===i?' selected':'');
+        sw.innerHTML = h.src ? `<img src="${h.src}" style="width:30px;height:30px;">` : 'None';
+        sw.title = h.name;
+        sw.onclick = () => {
+          game.selectedHat = i;
+          updateUI();
+          renderShop();
+        };
+        hatSwatches.appendChild(sw);
+      });
+    }
+
+    // Prestige/Evolve
+    function doPrestige() {
+      if (game.score >= 50000) {
+        updateLeaderboard(game.score);
+        game.prestige += 1;
+        game.prestigeBonus = 1 + game.prestige * 0.1;
+        game.score = 0;
+        game.upgrades.forEach(u=>u.owned=0);
+        game.autoclickers.forEach(a=>a.owned=0);
+        showAchievementToast("Evolved! Permanent bonus earned.");
+        checkAchievements();
+        updateUI();
+      }
+    }
+
+    // Random Events
+    function randomEvent() {
+      if (game.event) return;
+      let roll = Math.random();
+      if (roll < 0.04) { // 4% chance
+        game.event = {type:"double",text:"Double Points! (30sec)"};
+        game.eventEnd = Date.now() + 30000;
+        playSound(eventAudio);
+        setTimeout(()=>{game.event = null; updateUI();},30000);
+        updateUI();
+      } else if (roll < 0.07) { // 3% chance
+        game.event = {type:"meteor",text:"Meteor Shower! Click for bonus particles (20sec)"};
+        game.eventEnd = Date.now() + 20000;
+        playSound(eventAudio);
+        setTimeout(()=>{game.event = null; updateUI();},20000);
+        updateUI();
+      }
+    }
+
+    // Tutorial
+    function showTutorial() {
+      if (document.getElementById('tutorial')) {
+        document.getElementById('tutorial').style.display = "";
+      } else {
+        const tut = document.createElement('div');
+        tut.id = 'tutorial';
+        tut.innerHTML = `
+          <span><strong>How to Play:</strong></span>
+          <ul>
+            <li>Click the dino or press <kbd>Space</kbd> to earn points.</li>
+            <li>Buy upgrades and auto-clickers for more points.</li>
+            <li>Use the shop to customize your dino's color or hat.</li>
+            <li>Unlock achievements and rare dino skins!</li>
+            <li>Occasional random events give bonuses!</li>
+            <li>Prestige/Evolve for permanent bonuses.</li>
+            <li>Daily rewards for returning!</li>
+            <li>Mute sound, reset progress, or save manually.</li>
+            <li>View your best scores in the leaderboard.</li>
+          </ul>
+          <button id="close-tutorial-btn">Close Tutorial</button>
+        `;
+        document.body.appendChild(tut);
+        document.getElementById('close-tutorial-btn').onclick = ()=>{tut.style.display="none";};
+      }
+    }
+    if (document.getElementById('close-tutorial-btn'))
+      document.getElementById('close-tutorial-btn').onclick = ()=>{document.getElementById('tutorial').style.display="none";};
+
+    // Accessibility
+    dinoImg.addEventListener('keydown', e=>{
+      if (e.key===" " || e.key==="Enter") {
+        handleClick();
+      }
+    });
+
+    // --- Event listeners ---
+    dinoImg.addEventListener('click', handleClick);
+    saveBtn.addEventListener('click', () => { saveGame(); showAchievementToast("Game Saved"); });
+    resetBtn.addEventListener('click', resetGame);
+    muteBtn.addEventListener('click', ()=>{muted=!muted; muteBtn.textContent=muted?"Unmute":"Mute";});
+    shopBtn.addEventListener('click', openShop);
+    closeShopBtn.addEventListener('click', closeShop);
+    prestigeBtn.addEventListener('click', doPrestige);
+    tutorialBtn.addEventListener('click', showTutorial);
+    dailyBtn.addEventListener('click', claimDaily);
+
+    // Splash screen
+    startBtn.addEventListener('click', ()=>{splash.style.display='none';});
+    setTimeout(()=>{splash.style.display='none';}, 4000);
+
+    // --- Init ---
+    loadGame();
+    checkAchievements();
+    updateUI(true);
+
+    // Shop modal accessibility
+    shopModal.addEventListener('click', e => {
+      if (e.target === shopModal) closeShop();
+    });
+
+    // --- Auto-clickers + Events ---
+    setInterval(() => {
+      if (getAutoPower()) {
+        game.score += getAutoPower();
+        randomEvent();
+        updateUI();
+      }
+      if (game.timeWarpActive && Date.now() > game.timeWarpEnd) {
+        game.timeWarpActive = false;
+        updateUI();
+      }
+    }, 1000);
+
+    // --- Auto-save every minute ---
+    setInterval(saveGame, 60000);
+
+    // --- Idle blink animation ---
+    dinoImg.classList.add('dino-blink');
+
+    // --- Touch support ---
+    dinoImg.addEventListener('touchstart', handleClick);
+  </script>
+</body>
+</html>
